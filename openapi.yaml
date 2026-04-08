@@ -1,0 +1,1241 @@
+﻿openapi: 3.0.3
+info:
+  title: Garage Sale Hunter Backend API
+  version: 1.0.0
+  description: |
+    OpenAPI contract for the Garage Sale Hunter Ktor backend.
+
+    The API is already REST-based in the backend module; this spec documents the currently implemented
+    endpoints so they can be reviewed through Swagger UI without running the Android app locally.
+
+    Authenticated endpoints expect a Firebase ID token in the `Authorization: Bearer <token>` header.
+servers:
+  - url: https://your-api-host.example.com
+    description: Replace with your deployed backend base URL.
+  - url: http://localhost:18080
+    description: Local backend default.
+tags:
+  - name: Health
+    description: Service health and readiness.
+  - name: Catalog
+    description: Public catalog and per-spot detail.
+  - name: Entitlements
+    description: Buyer unlocks, early access, and weekend pass state.
+  - name: Profile
+    description: Authenticated profile and seller draft operations.
+  - name: Media
+    description: Media asset delivery and binary uploads.
+paths:
+  /healthz:
+    get:
+      tags:
+        - Health
+      summary: Get service health
+      operationId: getHealth
+      responses:
+        '200':
+          description: Current health of the backend and critical dependencies.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              examples:
+                default:
+                  value:
+                    status: ok
+                    database:
+                      status: up
+                      configured: true
+                    firebase:
+                      status: configured
+                      configured: true
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/catalog/public:
+    get:
+      tags:
+        - Catalog
+      summary: Get the public catalog
+      operationId: getPublicCatalog
+      description: |
+        Returns the sanitized public catalog used by the Android app.
+
+        Hidden spots are masked here: exact coordinates, protected detail and contact data stay hidden until
+        a caller later requests `/v1/spots/{id}/detail` with the required entitlements.
+      responses:
+        '200':
+          description: Sanitized catalog with visible spots, masked hidden spots, and published seller cards.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/spots/{id}/detail:
+    get:
+      tags:
+        - Catalog
+      summary: Get detail for a single spot
+      operationId: getSpotDetail
+      description: |
+        Returns detail for one spot.
+
+        Authentication is optional. For hidden spots, the response is progressively revealed depending on the
+        caller's entitlements:
+        - anonymous: masked address and contact
+        - address unlock or active weekend pass: exact address becomes visible
+        - contact unlock: contact value becomes visible
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/SpotId'
+      responses:
+        '200':
+          description: Spot detail payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogSpot'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/me/entitlements:
+    get:
+      tags:
+        - Entitlements
+      summary: Get the caller's entitlements
+      operationId: getEntitlements
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current unlocked spots and weekend pass state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntitlementsResponse'
+              examples:
+                default:
+                  value:
+                    unlockedSpotIds:
+                      - hidden-1
+                    earlyAccessSpotIds:
+                      - hidden-2
+                    contactUnlockedSpotIds:
+                      - hidden-1
+                    weekendPassExpiresAtMillis: 1770000000000
+                    serverNowEpochMillis: 1769990000000
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/spots/{id}/unlock-address:
+    post:
+      tags:
+        - Entitlements
+      summary: Unlock hidden spot address
+      operationId: unlockAddress
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SpotId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Updated entitlement state after the mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntitlementsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/spots/{id}/unlock-contact:
+    post:
+      tags:
+        - Entitlements
+      summary: Unlock hidden spot contact
+      operationId: unlockContact
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SpotId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Updated entitlement state after the mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntitlementsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/spots/{id}/activate-early-access:
+    post:
+      tags:
+        - Entitlements
+      summary: Activate early access for a hidden spot
+      operationId: activateEarlyAccess
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SpotId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Updated entitlement state after the mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntitlementsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/entitlements/weekend-pass:
+    post:
+      tags:
+        - Entitlements
+      summary: Activate or extend the weekend pass
+      operationId: activateWeekendPass
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Updated entitlement state after the mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntitlementsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/entitlements/weekend-pass/state:
+    post:
+      tags:
+        - Entitlements
+      summary: Enable or disable an existing weekend pass
+      operationId: setWeekendPassState
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WeekendPassStateRequest'
+            examples:
+              default:
+                value:
+                  enabled: true
+      responses:
+        '200':
+          description: Updated entitlement state after the mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntitlementsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/me/profile:
+    get:
+      tags:
+        - Profile
+      summary: Get the caller's profile
+      operationId: getProfile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current profile payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+              examples:
+                default:
+                  value:
+                    displayName: Garage Sale Hunter
+                    avatarPath: /v1/media/avatar-uid-123.jpg
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/me/profile/display-name:
+    post:
+      tags:
+        - Profile
+      summary: Update display name
+      operationId: updateDisplayName
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisplayNameRequest'
+            examples:
+              default:
+                value:
+                  displayName: Alice
+      responses:
+        '200':
+          description: Updated profile payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/me/profile/avatar:
+    post:
+      tags:
+        - Profile
+      summary: Upload or replace the profile avatar
+      operationId: uploadAvatar
+      security:
+        - bearerAuth: []
+      description: |
+        Sends the avatar as a raw binary body.
+
+        Supported content types in the backend are `image/jpeg`, `image/jpg`, `image/png`, and `image/webp`.
+        Oversized payloads are rejected with a `400` error code.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/jpg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Updated profile payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/me/profile/avatar:clear:
+    post:
+      tags:
+        - Profile
+      summary: Clear the profile avatar
+      operationId: clearAvatar
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Updated profile payload with avatar removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/me/drafts:
+    get:
+      tags:
+        - Profile
+      summary: List the caller's seller drafts
+      operationId: getDrafts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Drafts currently stored for the caller.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SaleCardDraft'
+              examples:
+                default:
+                  value:
+                    - id: draft-1
+                      title: Draft draft-1
+                      address: 123 Main St
+                      time: 10:00
+                      summary: Summary
+                      createdAt: 123
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/me/drafts/media:
+    post:
+      tags:
+        - Profile
+      summary: Upload draft media
+      operationId: uploadDraftMedia
+      security:
+        - bearerAuth: []
+      description: |
+        Uploads a single draft media asset as a raw binary body and returns a `/v1/media/...` path that can be
+        placed into draft `imagePath` fields.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/jpg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Stored media path.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftMediaUploadResponse'
+              examples:
+                default:
+                  value:
+                    path: /v1/media/draft-uid-123.png
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/me/drafts/upsert:
+    post:
+      tags:
+        - Profile
+      summary: Create or update a seller draft
+      operationId: upsertDraft
+      security:
+        - bearerAuth: []
+      description: |
+        Stores the provided draft JSON.
+
+        The backend currently accepts a generic JSON object and preserves extra fields. The schema below reflects
+        the Android client's current payload shape and is intentionally marked as extensible.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveDraftRequest'
+            examples:
+              default:
+                value:
+                  draft:
+                    id: draft-1
+                    title: My draft
+                    address: 123 Main St
+                    time: 10:00
+                    summary: Summary
+                    createdAt: 123
+      responses:
+        '200':
+          description: Updated draft list after the upsert.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SaleCardDraft'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/me/drafts/{draftId}:
+    delete:
+      tags:
+        - Profile
+      summary: Delete a seller draft
+      operationId: deleteDraft
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DraftId'
+      responses:
+        '200':
+          description: Updated draft list after deletion.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SaleCardDraft'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /v1/media/{assetId}:
+    get:
+      tags:
+        - Media
+      summary: Fetch a media asset
+      operationId: getMediaAsset
+      description: |
+        Returns the binary payload for a stored media asset.
+
+        Authentication is optional at the OpenAPI level because some published media can be served publicly when the
+        caller uses `visibility=public`. Private assets still require the owner bearer token.
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+        - $ref: '#/components/parameters/PublicMediaVisibility'
+      responses:
+        '200':
+          description: Binary media content. The runtime `Content-Type` header depends on the stored asset.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Firebase ID Token
+      description: "Paste the raw Firebase ID token. Swagger UI will send it as `Authorization: Bearer <token>`."
+  parameters:
+    SpotId:
+      name: id
+      in: path
+      required: true
+      description: Spot identifier, for example `hidden-1` or `user-draft:draft-42`.
+      schema:
+        type: string
+    AssetId:
+      name: assetId
+      in: path
+      required: true
+      description: Media asset identifier returned by upload endpoints.
+      schema:
+        type: string
+    DraftId:
+      name: draftId
+      in: path
+      required: true
+      description: Draft identifier to delete.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional idempotency key stored alongside entitlement mutations.
+      schema:
+        type: string
+    PublicMediaVisibility:
+      name: visibility
+      in: query
+      required: false
+      description: |
+        Optional legacy/public hint. Use `public` when requesting published public media that should bypass owner auth.
+      schema:
+        type: string
+        enum:
+          - public
+  responses:
+    BadRequestError:
+      description: The request payload, path parameter or state is invalid for this operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          examples:
+            default:
+              value:
+                error:
+                  code: bad_request
+                  message: Request is invalid.
+    UnauthorizedError:
+      description: Missing, invalid or expired bearer token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          examples:
+            default:
+              value:
+                error:
+                  code: missing_bearer_token
+                  message: Bearer token is required.
+    ForbiddenError:
+      description: The caller is authenticated but not allowed to access the resource.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          examples:
+            default:
+              value:
+                error:
+                  code: forbidden
+                  message: Access denied.
+    NotFoundError:
+      description: The requested resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          examples:
+            default:
+              value:
+                error:
+                  code: not_found
+                  message: Resource was not found.
+    TooManyRequestsError:
+      description: Entitlement mutation rate limit exceeded.
+      headers:
+        Retry-After:
+          description: Number of seconds until another mutation should be retried.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          examples:
+            default:
+              value:
+                error:
+                  code: mutation_rate_limited
+                  message: Too many requests.
+    ServiceUnavailableError:
+      description: A required upstream or local dependency is not available or not configured.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          examples:
+            default:
+              value:
+                error:
+                  code: service_unavailable
+                  message: Service is temporarily unavailable.
+    InternalServerError:
+      description: Unexpected backend failure.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          examples:
+            default:
+              value:
+                error:
+                  code: internal_error
+                  message: Unexpected server error.
+  schemas:
+    ApiErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ApiErrorBody'
+    ApiErrorBody:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - database
+        - firebase
+      properties:
+        status:
+          type: string
+        database:
+          $ref: '#/components/schemas/ComponentHealth'
+        firebase:
+          $ref: '#/components/schemas/ComponentHealth'
+    ComponentHealth:
+      type: object
+      required:
+        - status
+        - configured
+      properties:
+        status:
+          type: string
+        configured:
+          type: boolean
+    EntitlementsResponse:
+      type: object
+      required:
+        - unlockedSpotIds
+        - earlyAccessSpotIds
+        - contactUnlockedSpotIds
+        - serverNowEpochMillis
+      properties:
+        unlockedSpotIds:
+          type: array
+          items:
+            type: string
+        earlyAccessSpotIds:
+          type: array
+          items:
+            type: string
+        contactUnlockedSpotIds:
+          type: array
+          items:
+            type: string
+        weekendPassExpiresAtMillis:
+          type: integer
+          format: int64
+          nullable: true
+        serverNowEpochMillis:
+          type: integer
+          format: int64
+    UserProfileResponse:
+      type: object
+      required:
+        - displayName
+      properties:
+        displayName:
+          type: string
+        avatarPath:
+          type: string
+          nullable: true
+    DraftMediaUploadResponse:
+      type: object
+      required:
+        - path
+      properties:
+        path:
+          type: string
+          description: Relative media path such as `/v1/media/draft-uid-123.png`.
+    DisplayNameRequest:
+      type: object
+      required:
+        - displayName
+      properties:
+        displayName:
+          type: string
+    WeekendPassStateRequest:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+    SaveDraftRequest:
+      type: object
+      required:
+        - draft
+      properties:
+        draft:
+          $ref: '#/components/schemas/SaleCardDraft'
+    SaleCardDraft:
+      type: object
+      description: |
+        Seller draft JSON shape currently produced by the Android client.
+
+        The backend stores this payload as JSON and preserves extra fields, so the schema is intentionally extensible.
+      required:
+        - id
+        - title
+        - address
+        - time
+        - summary
+        - createdAt
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        tag:
+          type: string
+        isHidden:
+          type: boolean
+        creatorDisplayName:
+          type: string
+        creatorAvatarPath:
+          type: string
+          nullable: true
+        address:
+          type: string
+        latitude:
+          type: number
+          format: double
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          nullable: true
+        saleDateEpochDay:
+          type: integer
+          format: int64
+          nullable: true
+        time:
+          type: string
+        arrivalLabel:
+          type: string
+        summary:
+          type: string
+        reasonShort:
+          type: string
+        reason:
+          type: string
+        freebieShort:
+          type: string
+        addressUnlockPrice:
+          type: integer
+          nullable: true
+        earlyAccessPrice:
+          type: integer
+          nullable: true
+        contactValue:
+          type: string
+        contactUnlockPrice:
+          type: integer
+          nullable: true
+        promotionDurationHours:
+          type: integer
+          nullable: true
+        promotedUntilMillis:
+          type: integer
+          format: int64
+          nullable: true
+        galleryItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaleCardItem'
+        paidItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaleCardItem'
+        freeItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaleCardItem'
+        createdAt:
+          type: integer
+          format: int64
+      additionalProperties: true
+    SaleCardItem:
+      type: object
+      properties:
+        imagePath:
+          type: string
+      additionalProperties: true
+    CatalogResponse:
+      type: object
+      description: |
+        Public catalog JSON returned by the backend.
+
+        This payload is derived from `android-prep/garage_sale_catalog.json` and published seller cards, so the schema
+        keeps room for additional catalog fields that may appear in future content exports.
+      required:
+        - catalogVersion
+        - generatedAt
+        - source
+        - counts
+        - spots
+      properties:
+        catalogVersion:
+          type: integer
+        generatedAt:
+          type: string
+        source:
+          $ref: '#/components/schemas/CatalogSource'
+        counts:
+          $ref: '#/components/schemas/CatalogCounts'
+        spots:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogSpot'
+      additionalProperties: true
+    CatalogSource:
+      type: object
+      properties:
+        webEntryPoint:
+          type: string
+        hiddenPreviewEnabledDefault:
+          type: boolean
+        hiddenZoneRadiusMeters:
+          type: integer
+        map:
+          $ref: '#/components/schemas/CatalogMapSource'
+        initialCameraPresets:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/CameraPreset'
+      additionalProperties: true
+    CatalogCounts:
+      type: object
+      properties:
+        visibleSpots:
+          type: integer
+        hiddenSpots:
+          type: integer
+        totalSpots:
+          type: integer
+      additionalProperties: true
+    CatalogMapSource:
+      type: object
+      properties:
+        type:
+          type: string
+        tileUrlTemplate:
+          type: string
+        attributionHtml:
+          type: string
+      additionalProperties: true
+    CameraPreset:
+      type: object
+      properties:
+        center:
+          $ref: '#/components/schemas/LngLatArray'
+        zoom:
+          type: number
+          format: double
+        bearing:
+          type: number
+          format: double
+      additionalProperties: true
+    CatalogSpot:
+      type: object
+      required:
+        - id
+        - type
+        - accent
+        - map
+        - modes
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum:
+            - visible
+            - hidden
+        accent:
+          type: string
+        map:
+          $ref: '#/components/schemas/SpotMap'
+        modes:
+          $ref: '#/components/schemas/SpotModes'
+        addressUnlockPrice:
+          type: integer
+          nullable: true
+        promotedUntilMillis:
+          type: integer
+          format: int64
+          nullable: true
+        saleDateEpochDay:
+          type: integer
+          format: int64
+          nullable: true
+        earlyAccessPrice:
+          type: integer
+          nullable: true
+        contactValue:
+          type: string
+        contactUnlockPrice:
+          type: integer
+          nullable: true
+      additionalProperties: true
+    SpotMap:
+      type: object
+      properties:
+        coordinates:
+          $ref: '#/components/schemas/LngLatArray'
+        zoneCenter:
+          allOf:
+            - $ref: '#/components/schemas/LngLatArray'
+          nullable: true
+        radiusMeters:
+          type: integer
+          nullable: true
+        markerTitle:
+          type: string
+        markerPriceLabel:
+          type: string
+      additionalProperties: true
+    SpotModes:
+      type: object
+      properties:
+        default:
+          $ref: '#/components/schemas/SpotMode'
+        masked:
+          $ref: '#/components/schemas/SpotMode'
+        revealed:
+          $ref: '#/components/schemas/SpotMode'
+      additionalProperties:
+        $ref: '#/components/schemas/SpotMode'
+    SpotMode:
+      type: object
+      properties:
+        heroMasked:
+          type: boolean
+        freeSectionVisible:
+          type: boolean
+        heroMask:
+          allOf:
+            - $ref: '#/components/schemas/HeroMask'
+          nullable: true
+        mapMarker:
+          $ref: '#/components/schemas/MapMarker'
+        detail:
+          $ref: '#/components/schemas/SpotDetail'
+        paidItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogItem'
+        freeItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogItem'
+      additionalProperties: true
+    HeroMask:
+      type: object
+      properties:
+        badge:
+          type: string
+        title:
+          type: string
+        text:
+          type: string
+      additionalProperties: true
+    MapMarker:
+      type: object
+      properties:
+        title:
+          type: string
+        priceLabel:
+          type: string
+      additionalProperties: true
+    SpotDetail:
+      type: object
+      properties:
+        title:
+          type: string
+        tag:
+          type: string
+        creatorName:
+          type: string
+        creatorAvatarPath:
+          type: string
+          nullable: true
+        pinLabel:
+          type: string
+        heroImage:
+          type: string
+          nullable: true
+        eyebrow:
+          type: string
+        name:
+          type: string
+        summary:
+          type: string
+        address:
+          type: string
+        time:
+          type: string
+        reasonShort:
+          type: string
+        freebieShort:
+          type: string
+        storyHeading:
+          type: string
+        reason:
+          type: string
+        freebiesDescription:
+          type: string
+        paidHeading:
+          type: string
+        paidNote:
+          type: string
+        freeNote:
+          type: string
+        arrivalLabel:
+          type: string
+      additionalProperties: true
+    CatalogItem:
+      type: object
+      properties:
+        name:
+          type: string
+        price:
+          type: string
+        condition:
+          type: string
+        blurb:
+          type: string
+        label:
+          type: string
+        palette:
+          type: array
+          items:
+            type: string
+        image:
+          type: string
+          nullable: true
+        mediaVisible:
+          type: boolean
+      additionalProperties: true
+    LngLatArray:
+      type: array
+      minItems: 2
+      maxItems: 2
+      items:
+        type: number
+        format: double
+
